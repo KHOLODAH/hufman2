@@ -1,0 +1,151 @@
+class Node:
+    def __init__(self, symbol, prob, left=None, right=None):
+        self.symbol = symbol
+        self.prob = prob
+        self.code = ""
+        self.left = left
+        self.right = right
+
+
+def make_node(symbol, prob, left=None, right=None):
+    return Node(symbol, prob, left, right)
+
+
+def generate_codes(root, code, leaves):
+    if not root:
+        return
+    if root.left is None and root.right is None:
+        if code=="":
+            code="0"
+        root.code = code
+        leaves.append(root)
+        return
+    generate_codes(root.left, code + "1", leaves)
+    generate_codes(root.right, code + "0", leaves)
+
+
+def build_tree(freq):
+    nodes = [make_node(ch, freq[ch], None, None) for ch in freq]
+    nodes.sort(key=lambda n: n.prob, reverse=True)
+    while len(nodes) > 1:
+        n1 = nodes[-1]
+        n2 = nodes[-2]
+        combined = make_node(n1.symbol + "+" + n2.symbol, n1.prob + n2.prob, n1, n2)
+        nodes = nodes[:-2]
+        nodes.append(combined)
+        nodes.sort(key=lambda n: n.prob, reverse=True)
+    return nodes[0]
+
+
+def calculate_probabilities(s):
+    freq = {}
+    for ch in s:
+        freq[ch] = freq.get(ch, 0) + 1
+    total = len(s)
+    for ch in freq:
+        freq[ch] = freq[ch] / total
+    return freq
+
+
+def compress(input_file):
+    with open(input_file, "r", encoding="utf-8") as f:
+        s = f.read().strip()
+
+    freq = calculate_probabilities(s)
+    root = build_tree(freq)
+    leaves = []
+    generate_codes(root, "", leaves)
+    codes = {leaf.symbol: leaf.code for leaf in leaves}
+    pure_encoded = "".join(codes[ch] for ch in s)
+    padding = 8 - len(pure_encoded) % 8
+    encoded_text = pure_encoded + "0" * padding
+    padded_info = "{0:08b}".format(padding)
+    encoded_text = padded_info + encoded_text
+
+    b = bytearray()
+    for i in range(0, len(encoded_text), 8):
+        byte = encoded_text[i:i+8]
+        b.append(int(byte, 2))
+
+    with open("compressed.bin", "wb") as f:
+        f.write(b)
+
+    return freq, root, leaves, pure_encoded
+
+
+def decompress(binary_file, freq_file):
+    with open(freq_file, "r", encoding="utf-8") as f:
+        freq = {}
+        for line in f:
+            ch, p = line.strip().split()
+            freq[ch] = float(p)
+
+    with open(binary_file, "rb") as f:
+        bit_string = ""
+        byte = f.read(1)
+        while byte:
+            bits = bin(byte[0])[2:].rjust(8, "0")
+            bit_string += bits
+            byte = f.read(1)
+
+    padding = int(bit_string[:8], 2)
+    bit_string = bit_string[8:-padding] if padding != 0 else bit_string[8:]
+    root = build_tree(freq) 
+
+    if root.left is None and root.right is None:
+        single_char = root.symbol
+        decoded_text = single_char * len(bit_string)
+    else:
+     decoded_text = ""
+     node = root
+     for bit in bit_string:
+         if bit == "1":
+             node = node.left
+         else:
+            node = node.right
+         if node.left is None and node.right is None:
+            decoded_text += node.symbol
+            node = root
+
+    with open("decompressed.txt", "w", encoding="utf-8") as f:
+        f.write(decoded_text)
+
+    return decoded_text
+
+
+def main():
+    while True:
+        print("\nChoose operation:")
+        print("1. Compress")
+        print("2. Decompress")
+        print("3. Exit")
+        choice = input("Your choice: ")
+
+        if choice == "1":
+            input_file = input("Enter input text file name: ")
+            freq, root, leaves, pure_encoded = compress(input_file)
+            print("\nSymbol\tProbability\tCode")
+            for leaf in leaves:
+                print(f"{leaf.symbol}\t{freq[leaf.symbol]:.4f}\t\t{leaf.code}")
+            print("\nCompressed bit string (before padding):")
+            print(pure_encoded)
+            print("\nCompression complete. Saved to compressed.bin")
+            with open("probabilities.txt", "w", encoding="utf-8") as f:
+                for ch in freq:
+                    f.write(f"{ch} {freq[ch]:.6f}\n")
+
+        elif choice == "2":
+            binary_file = input("Enter compressed binary file name: ")
+            freq_file = input("Enter probabilities file name: ")
+            decoded_text = decompress(binary_file, freq_file)
+            print("\nDecompression complete. Output saved to decompressed.txt")
+            print("\nDecoded text:", decoded_text)
+
+        elif choice == "3":
+            break
+        else:
+            print("Invalid choice, try again.")
+
+
+if __name__ == "__main__":
+    main()
